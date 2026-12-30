@@ -25,7 +25,7 @@ Check the price for your region.
 ## One-time setup
 
 1. **Azure** (with the Azure CLI, signed in as an owner of the subscription). Replace
-   `OWNER/REPO` and pick a region:
+   `OWNER`, `REPO` and their numeric IDs, and pick a region:
 
    ```sh
    SUB=$(az account show --query id -o tsv)
@@ -41,14 +41,16 @@ Check the price for your region.
      az ad app federated-credential create --id $APP_ID --parameters "{
        \"name\": \"$ENV\",
        \"issuer\": \"https://token.actions.githubusercontent.com\",
-       \"subject\": \"repo:OWNER/REPO:environment:$ENV\",
+       \"subject\": \"repo:OWNER@OWNER_ID/REPO@REPO_ID:environment:$ENV\",
        \"audiences\": [\"api://AzureADTokenExchange\"]
      }"
    done
    ```
 
-   If sign-in later fails with a subject mismatch, copy the subject shown in the error into the
-   federated credential.
+   Repositories created, renamed or transferred after 15 July 2026 use the ID format above;
+   older ones use `repo:OWNER/REPO:environment:NAME`. The IDs are in the repository page source
+   (`octolytics-dimension-user_id` and `octolytics-dimension-repository_id`). If sign-in fails
+   with a subject mismatch, copy the subject shown in the error into the federated credential.
 
 2. **CrowdSec Console**: copy your enrollment key.
 
