@@ -64,6 +64,27 @@ jobs:
       TF_VAR_container_image: ${{ needs.image.outputs.image }}
       TF_VAR_enroll_key: ${{ secrets.CROWDSEC_ENROLL_KEY }}
     steps:
+      # Names every unset value at once. Values are never printed.
+      - name: Check settings
+        working-directory: .
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          HONEYPOT_APP_NAME: ${{ vars.HONEYPOT_APP_NAME }}
+        run: |
+          missing=()
+          for name in CLOUDFLARE_ACCOUNT_ID TF_STATE_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID HONEYPOT_APP_NAME; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing repository secrets or variables: ${missing[*]}"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:

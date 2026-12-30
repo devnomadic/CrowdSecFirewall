@@ -47,6 +47,29 @@ jobs:
       TF_VAR_blocklist_username: ${{ secrets.BLOCKLIST_USERNAME }}
       TF_VAR_blocklist_password: ${{ secrets.BLOCKLIST_PASSWORD }}
     steps:
+      # Names every unset value at once. Values are never printed.
+      - name: Check settings
+        working-directory: .
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          ROUTE_PATTERNS: ${{ vars.ROUTE_PATTERNS }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BLOCKLIST_URL: ${{ secrets.BLOCKLIST_URL }}
+          BLOCKLIST_USERNAME: ${{ secrets.BLOCKLIST_USERNAME }}
+          BLOCKLIST_PASSWORD: ${{ secrets.BLOCKLIST_PASSWORD }}
+        run: |
+          missing=()
+          for name in CLOUDFLARE_ACCOUNT_ID TF_STATE_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY CLOUDFLARE_ZONE_ID ROUTE_PATTERNS CLOUDFLARE_API_TOKEN BLOCKLIST_URL BLOCKLIST_USERNAME BLOCKLIST_PASSWORD; do
+            [ -n "${!name}" ] || missing+=("$name")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::Missing repository secrets or variables: ${missing[*]}"
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
