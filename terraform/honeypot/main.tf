@@ -83,6 +83,8 @@ resource "azurerm_linux_web_app" "honeypot" {
       KEY_VAULT_URL                       = azurerm_key_vault.honeypot.vault_uri
       WEBSITES_CONTAINER_START_TIME_LIMIT = "600"
     },
+    var.abuseipdb_api_key == "" ? {} : { ABUSEIPDB_API_KEY = var.abuseipdb_api_key },
+    length(var.allowlist) == 0 ? {} : { ALLOWLIST = join(",", var.allowlist) },
     var.enroll_key == "" ? {} : {
       ENROLL_KEY           = var.enroll_key
       ENROLL_INSTANCE_NAME = var.app_name

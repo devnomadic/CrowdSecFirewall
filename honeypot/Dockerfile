@@ -6,6 +6,7 @@ RUN apk add --no-cache curl nginx
 COPY nginx.conf /etc/nginx/http.d/default.conf
 COPY site/ /srv/decoy/
 COPY acquis.yaml /staging/etc/crowdsec/acquis.d/decoy.yaml
+COPY abuseipdb.yaml /staging/etc/crowdsec/notifications/abuseipdb.yaml
 COPY start.sh /start.sh
 RUN chmod 0755 /start.sh
 

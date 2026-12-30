@@ -79,6 +79,31 @@ if [ -n "$KEY_VAULT_URL" ]; then
     fi
 fi
 
+# Requests from these addresses are never treated as attacks.
+if [ -n "$ALLOWLIST" ]; then
+    mkdir -p /etc/crowdsec/parsers/s02-enrich
+    yq -n '.name = "decoy/allowlist" | .description = "Own addresses" |
+        .whitelist.reason = "own address" |
+        (strenv(ALLOWLIST) | split(",")) as $all |
+        .whitelist.ip = [$all[] | select(contains("/") | not)] |
+        .whitelist.cidr = [$all[] | select(contains("/"))]' \
+        >/etc/crowdsec/parsers/s02-enrich/decoy-allowlist.yaml
+fi
+
+# Only alerts from this engine's own scenarios reach profiles, so IPs from downloaded
+# blocklists are never reported. The CrowdSec test scenario makes no ban, so it is not either.
+if [ -n "$ABUSEIPDB_API_KEY" ]; then
+    notify=/etc/crowdsec/notifications/abuseipdb.yaml
+    yq -i '.headers.Key = strenv(ABUSEIPDB_API_KEY)' "$notify"
+    if [ -n "$ABUSEIPDB_URL" ]; then # for tests
+        yq -i '.url = strenv(ABUSEIPDB_URL)' "$notify"
+    fi
+    chmod 600 "$notify"
+    yq -i 'select(.name == "default_ip_remediation").notifications = ["abuseipdb"]' \
+        /etc/crowdsec/profiles.yaml
+    echo "AbuseIPDB reporting enabled"
+fi
+
 mkdir -p /var/log/nginx /run/nginx
 touch /var/log/nginx/access.log
 nginx

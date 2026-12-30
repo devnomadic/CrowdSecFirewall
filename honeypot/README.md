@@ -65,6 +65,8 @@ Check the price for your region.
    | `HONEYPOT_APP_NAME` | variable | Ordinary-looking name; a random ending is added |
    | `HONEYPOT_GENERATION` | variable | Optional, defaults to `1`. See *Change the address* |
    | `CROWDSEC_ENROLL_KEY` | secret | From step 2 |
+   | `ABUSEIPDB_API_KEY` | secret | Optional. See *Report to AbuseIPDB* |
+   | `ALLOWLIST` | variable | Optional, shared with the firewall: your own IPs |
 
 ## First deploy
 
@@ -73,6 +75,16 @@ Check the price for your region.
    packages are private and Azure cannot pull them. Then restart the app. The image holds no
    secrets.
 3. Accept the new engine in the CrowdSec Console.
+
+## Report to AbuseIPDB
+
+With `ABUSEIPDB_API_KEY` set, each IP the engine bans is also reported to AbuseIPDB with the
+scenario name and a category. Use a key of its own, so you can revoke it, and read the
+[reporting policy](https://www.abuseipdb.com/reporting-policy) first.
+
+- IPs from downloaded blocklists and the CrowdSec test request are not reported.
+- Addresses in `ALLOWLIST` are never treated as attackers, so test from somewhere else.
+- Anyone who breaks into the honeypot could read the key.
 
 ## Change the address
 

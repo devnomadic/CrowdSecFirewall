@@ -1,0 +1,22 @@
+# Reports each banned IP to AbuseIPDB. start.sh adds the API key and enables it.
+type: http
+name: abuseipdb
+log_level: info
+group_threshold: 1 # one alert per request
+max_retry: 1
+timeout: 20s
+url: https://api.abuseipdb.com/api/v2/report
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/x-www-form-urlencoded
+# Comments are public on AbuseIPDB: name the scenario only, never this host.
+# Categories: 18 brute force, 19 bad web bot, 21 web app attack.
+format: |
+  {{- range . -}}
+  {{- $s := .GetScenario -}}
+  {{- $c := "21" -}}
+  {{- if contains "-bf" $s }}{{ $c = "18,21" }}{{ end -}}
+  {{- if contains "bad-user-agent" $s }}{{ $c = "19" }}{{ end -}}
+  ip={{ urlquery .Source.GetValue }}&categories={{ urlquery $c }}&comment={{ urlquery (printf "CrowdSec detection: %s" $s) }}
+  {{- end -}}

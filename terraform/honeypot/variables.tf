@@ -20,6 +20,19 @@ variable "container_image" {
   type        = string
 }
 
+variable "abuseipdb_api_key" {
+  description = "AbuseIPDB API key for reporting banned IPs. Empty to not report."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "allowlist" {
+  description = "IPs or CIDRs the honeypot never treats as attackers."
+  type        = list(string)
+  default     = []
+}
+
 variable "enroll_key" {
   description = "CrowdSec Console enrollment key. Empty to skip enrollment."
   type        = string

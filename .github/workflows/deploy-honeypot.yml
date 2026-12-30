@@ -62,6 +62,8 @@ jobs:
       TF_VAR_app_name: ${{ vars.HONEYPOT_APP_NAME }}
       TF_VAR_generation: ${{ vars.HONEYPOT_GENERATION || '1' }}
       TF_VAR_container_image: ${{ needs.image.outputs.image }}
+      TF_VAR_abuseipdb_api_key: ${{ secrets.ABUSEIPDB_API_KEY }}
+      TF_VAR_allowlist: ${{ vars.ALLOWLIST || '[]' }}
       TF_VAR_enroll_key: ${{ secrets.CROWDSEC_ENROLL_KEY }}
     steps:
       # Names every unset value at once. Values are never printed.
