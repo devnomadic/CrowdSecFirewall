@@ -30,6 +30,7 @@ Check the price for your region.
    ```sh
    SUB=$(az account show --query id -o tsv)
    az provider register --namespace Microsoft.Web
+   az provider register --namespace Microsoft.KeyVault
    az group create --name crowdsec-honeypot --location australiaeast
 
    APP_ID=$(az ad app create --display-name crowdsec-honeypot-deploy --query appId -o tsv)
@@ -61,7 +62,8 @@ Check the price for your region.
    | `AZURE_CLIENT_ID` | variable | `$APP_ID` |
    | `AZURE_TENANT_ID` | variable | `az account show --query tenantId -o tsv` |
    | `AZURE_SUBSCRIPTION_ID` | variable | `$SUB` |
-   | `HONEYPOT_APP_NAME` | variable | A globally unique, ordinary-looking name |
+   | `HONEYPOT_APP_NAME` | variable | Ordinary-looking name; a random ending is added |
+   | `HONEYPOT_GENERATION` | variable | Optional, defaults to `1`. See *Change the address* |
    | `CROWDSEC_ENROLL_KEY` | secret | From step 2 |
 
 ## First deploy
@@ -71,6 +73,18 @@ Check the price for your region.
    packages are private and Azure cannot pull them. Then restart the app. The image holds no
    secrets.
 3. Accept the new engine in the CrowdSec Console.
+
+## Change the address
+
+Set `HONEYPOT_GENERATION` to a new value (for example `2`) and run the workflow. The app is
+replaced by one with a new random ending, with a short outage.
+
+The engine stays the same in CrowdSec: its credentials are in Key Vault, which is not replaced.
+The app reads and writes them with its system-assigned identity.
+
+**Security tradeoff:** anyone who breaks into the honeypot can use that identity to read or
+overwrite secrets in this vault. Keep nothing else in it. If you suspect a break-in, delete the
+secret, restart the app and remove the old engine in the CrowdSec Console.
 
 ## Check it works
 

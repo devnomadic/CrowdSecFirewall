@@ -5,8 +5,14 @@ variable "resource_group_name" {
 }
 
 variable "app_name" {
-  description = "Globally unique App Service name. Pick something that does not say honeypot."
+  description = "Start of the App Service name; a random ending is added. Do not say honeypot."
   type        = string
+}
+
+variable "generation" {
+  description = "Change this to replace the app with one at a new random address."
+  type        = string
+  default     = "1"
 }
 
 variable "container_image" {

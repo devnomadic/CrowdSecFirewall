@@ -1,7 +1,7 @@
 # Decoy web server and CrowdSec Security Engine in one container.
 FROM crowdsecurity/crowdsec:v1.8.3
 
-RUN apk add --no-cache nginx
+RUN apk add --no-cache curl nginx
 
 COPY nginx.conf /etc/nginx/http.d/default.conf
 COPY site/ /srv/decoy/
