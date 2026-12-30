@@ -1,0 +1,10 @@
+node_modules/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
+backend.hcl
+lcov.info
+.scannerwork/

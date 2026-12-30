@@ -1,0 +1,151 @@
+// CrowdSec blocklist firewall for the Workers Free plan (10 ms CPU per invocation).
+// The list is kept in KV as one newline-delimited string, so a lookup is a native
+// substring search and the sync never has to parse it line by line.
+
+const SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // Community tier: one pull per 24 h
+const PAGE_SIZE = 50000;
+const MAX_PAGES = 10;
+const CACHE_SECONDS = 300;
+
+let cache; // { expires, data } shared by requests in the same isolate
+
+export function normalizeIp(ip) {
+  if (!ip.includes(":")) return ip;
+  // The URL parser emits the canonical compressed, lowercase IPv6 form.
+  return new URL(`http://[${ip}]/`).hostname.slice(1, -1);
+}
+
+function ipToBigInt(ip) {
+  if (!ip.includes(":")) {
+    return ip.split(".").reduce((n, o) => (n << 8n) | BigInt(o), 0n);
+  }
+  const [head, tail] = normalizeIp(ip).split("::");
+  const groups = head ? head.split(":") : [];
+  if (tail !== undefined) {
+    const end = tail ? tail.split(":") : [];
+    groups.push(...Array(8 - groups.length - end.length).fill("0"), ...end);
+  }
+  return groups.reduce((n, g) => (n << 16n) | BigInt(`0x${g}`), 0n);
+}
+
+function parseCidr(entry) {
+  const [ip, len] = entry.trim().split("/");
+  const v6 = ip.includes(":");
+  const width = v6 ? 128 : 32;
+  const bits = len === undefined ? width : Number(len);
+  if (!Number.isInteger(bits) || bits < 0 || bits > width) throw new Error(`bad CIDR: ${entry}`);
+  const shift = BigInt(width - bits);
+  return { v6, shift, prefix: ipToBigInt(ip) >> shift };
+}
+
+function inRanges(ip, ranges) {
+  if (ranges.length === 0) return false;
+  const v6 = ip.includes(":");
+  const n = ipToBigInt(ip);
+  return ranges.some((r) => r.v6 === v6 && n >> r.shift === r.prefix);
+}
+
+// Returns only the lines containing "/", without splitting the whole list.
+function cidrLines(list) {
+  const found = [];
+  for (let i = list.indexOf("/"); i !== -1; ) {
+    const start = list.lastIndexOf("\n", i) + 1;
+    const end = list.indexOf("\n", i);
+    found.push(list.slice(start, end));
+    i = list.indexOf("/", end);
+  }
+  return found;
+}
+
+function countLines(text) {
+  let n = 0;
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) n++;
+  return n;
+}
+
+async function fetchList(env) {
+  const headers = {
+    Authorization: `Basic ${btoa(`${env.BLOCKLIST_USERNAME}:${env.BLOCKLIST_PASSWORD}`)}`,
+  };
+  let list = "\n";
+  let count = 0;
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const url = new URL(env.BLOCKLIST_URL);
+    url.searchParams.set("page", page);
+    url.searchParams.set("page_size", PAGE_SIZE);
+    const res = await fetch(url, { headers });
+    if (!res.ok) throw new Error(`blocklist fetch failed: HTTP ${res.status}`);
+    let text = (await res.text()).trim().toLowerCase();
+    if (!text) break;
+    if (text.includes("\r")) text = text.replaceAll("\r", "");
+    // Guards against storing an HTML or JSON error page as the list.
+    if (!/^[0-9a-f.:/]+(\n|$)/.test(text)) throw new Error("response is not an IP list");
+    const lines = countLines(text) + 1;
+    list += `${text}\n`;
+    count += lines;
+    // A short page is the last one; an oversized one means paging was ignored.
+    if (lines !== PAGE_SIZE) break;
+  }
+  return { list, count };
+}
+
+export async function sync(env, now = Date.now()) {
+  const meta = await env.BLOCKLIST.get("meta", "json");
+  if (meta && now - meta.updatedAt < SYNC_INTERVAL_MS) return "fresh";
+
+  const { list, count } = await fetchList(env);
+  // An empty answer is far more likely a misconfiguration than a clean internet.
+  if (count === 0) throw new Error("blocklist is empty; keeping the previous one");
+
+  await env.BLOCKLIST.put("list", list);
+  await env.BLOCKLIST.put("meta", JSON.stringify({ updatedAt: now, count, cidrs: cidrLines(list) }));
+  console.log(`synced ${count} entries`);
+  return "synced";
+}
+
+async function load(env) {
+  if (cache && cache.expires > Date.now()) return cache.data;
+  const [list, meta] = await Promise.all([
+    env.BLOCKLIST.get("list", { cacheTtl: CACHE_SECONDS }),
+    env.BLOCKLIST.get("meta", { type: "json", cacheTtl: CACHE_SECONDS }),
+  ]);
+  const data = { list: list ?? "", ranges: (meta?.cidrs ?? []).map(parseCidr) };
+  cache = { expires: Date.now() + CACHE_SECONDS * 1000, data };
+  return data;
+}
+
+export async function isBlocked(rawIp, env) {
+  const ip = normalizeIp(rawIp);
+  const allow = (env.ALLOWLIST ?? "").split(",").filter((s) => s.trim()).map(parseCidr);
+  if (inRanges(ip, allow)) return false;
+  const { list, ranges } = await load(env);
+  return list.includes(`\n${ip}\n`) || inRanges(ip, ranges);
+}
+
+export function resetCache() {
+  cache = undefined;
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    ctx.passThroughOnException();
+    try {
+      const ip = request.headers.get("CF-Connecting-IP");
+      if (ip && (await isBlocked(ip, env))) {
+        console.log(`blocked ${ip} ${request.method} ${request.url}`);
+        return new Response("Access denied\n", {
+          status: 403,
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+    } catch (err) {
+      // Fail open: a broken firewall must not take the site down.
+      console.error(`lookup failed: ${err.message}`);
+    }
+    return fetch(request);
+  },
+
+  async scheduled(controller, env) {
+    await sync(env);
+  },
+};

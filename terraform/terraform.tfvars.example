@@ -1,0 +1,10 @@
+account_id     = "your-account-id"
+zone_id        = "your-zone-id"
+route_patterns = ["example.com/*", "www.example.com/*"]
+
+blocklist_url      = "https://admin.api.crowdsec.net/v1/integrations/YOUR_INTEGRATION_ID/content"
+blocklist_username = "from-the-crowdsec-console"
+blocklist_password = "from-the-crowdsec-console"
+
+# Your own public IP, so you cannot lock yourself out.
+allowlist = []
