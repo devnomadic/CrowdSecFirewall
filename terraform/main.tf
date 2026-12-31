@@ -55,6 +55,14 @@ resource "cloudflare_workers_script" "reporter" {
   }
 }
 
+# The reporter trusts its caller, so it must have no public workers.dev or preview address.
+resource "cloudflare_workers_script_subdomain" "reporter" {
+  account_id       = var.account_id
+  script_name      = cloudflare_workers_script.reporter.script_name
+  enabled          = false
+  previews_enabled = false
+}
+
 resource "cloudflare_workers_script" "firewall" {
   account_id         = var.account_id
   script_name        = var.name
