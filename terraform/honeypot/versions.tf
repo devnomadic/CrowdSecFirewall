@@ -28,7 +28,12 @@ terraform {
 }
 
 provider "azurerm" {
-  features {}
+  features {
+    key_vault {
+      # Purge protection blocks purging, so a destroyed vault is left to expire.
+      purge_soft_delete_on_destroy = false
+    }
+  }
 
   # The deploy identity only has rights on the honeypot resource group.
   resource_provider_registrations = "none"

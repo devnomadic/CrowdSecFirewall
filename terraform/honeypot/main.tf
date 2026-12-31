@@ -31,6 +31,7 @@ resource "azurerm_key_vault" "honeypot" {
   tenant_id                  = data.azurerm_client_config.current.tenant_id
   sku_name                   = "standard"
   soft_delete_retention_days = 7
+  purge_protection_enabled   = true
 
   # Access policies, so the deploy identity needs no right to assign roles.
   rbac_authorization_enabled = false

@@ -56,7 +56,7 @@ save() {
         status=$(CREDS=$CREDS yq -n -o=json '.value = load_str(strenv(CREDS))' |
             vault "$body" -X PUT -H 'Content-Type: application/json' --data-binary @-)
         rm -f "$body"
-        if [ "$status" = 200 ]; then
+        if [[ "$status" = 200 ]]; then
             echo "Engine credentials saved to Key Vault"
             return
         fi
@@ -65,12 +65,12 @@ save() {
     echo "Engine credentials were NOT saved to Key Vault"
 }
 
-if [ ! -e /etc/crowdsec/config.yaml ]; then
+if [[ ! -e /etc/crowdsec/config.yaml ]]; then
     mkdir -p /etc/crowdsec
     cp -a /staging/etc/crowdsec/. /etc/crowdsec/
 fi
 
-if [ -n "$KEY_VAULT_URL" ]; then
+if [[ -n "$KEY_VAULT_URL" ]]; then
     if restore; then
         # Tells the stock entrypoint that registration has already happened.
         yq e -i ".api.server.online_client.credentials_path = \"$CREDS\"" /etc/crowdsec/config.yaml
@@ -80,7 +80,7 @@ if [ -n "$KEY_VAULT_URL" ]; then
 fi
 
 # Requests from these addresses are never treated as attacks.
-if [ -n "$ALLOWLIST" ]; then
+if [[ -n "$ALLOWLIST" ]]; then
     mkdir -p /etc/crowdsec/parsers/s02-enrich
     yq -n '.name = "decoy/allowlist" | .description = "Own addresses" |
         .whitelist.reason = "own address" |
@@ -92,10 +92,10 @@ fi
 
 # Only alerts from this engine's own scenarios reach profiles, so IPs from downloaded
 # blocklists are never reported. The CrowdSec test scenario makes no ban, so it is not either.
-if [ -n "$ABUSEIPDB_API_KEY" ]; then
+if [[ -n "$ABUSEIPDB_API_KEY" ]]; then
     notify=/etc/crowdsec/notifications/abuseipdb.yaml
     yq -i '.headers.Key = strenv(ABUSEIPDB_API_KEY)' "$notify"
-    if [ -n "$ABUSEIPDB_URL" ]; then # for tests
+    if [[ -n "$ABUSEIPDB_URL" ]]; then # for tests
         yq -i '.url = strenv(ABUSEIPDB_URL)' "$notify"
     fi
     chmod 600 "$notify"
@@ -114,7 +114,7 @@ nginx
 
 # Keeps the log from filling the disk.
 (while sleep 3600; do
-    [ "$(stat -c %s /var/log/nginx/access.log)" -gt 104857600 ] && : > /var/log/nginx/access.log
+    [[ "$(stat -c %s /var/log/nginx/access.log)" -gt 104857600 ]] && : > /var/log/nginx/access.log
 done) &
 
 exec /bin/bash /docker_start.sh
