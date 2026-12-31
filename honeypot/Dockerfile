@@ -11,6 +11,7 @@ COPY start.sh /start.sh
 RUN chmod 0755 /start.sh
 
 ENV COLLECTIONS="crowdsecurity/nginx crowdsecurity/wordpress" \
+    SCENARIOS="crowdsecurity/http-bf-wordpress_bf_xmlrpc" \
     CROWDSEC_BYPASS_DB_VOLUME_CHECK="true"
 
 EXPOSE 80

@@ -1,0 +1,74 @@
+# SonarQube Cloud (free plan) code quality analysis
+#
+# One-time setup:
+#   1. Sign in at https://sonarcloud.io with GitHub and import devnomadic/CrowdSecFirewall.
+#   2. Open the project (not the organization) in SonarQube Cloud, then go to
+#      Administration > Analysis Method and turn OFF "Automatic Analysis".
+#      This workflow fails while it is on. Only the organization-wide version
+#      of that setting needs the Enterprise plan.
+#   3. Create a token (My Account > Security) and add it as the repo secret SONAR_TOKEN.
+# Optional repository variables (defaults match SonarQube Cloud's import naming):
+#   SONAR_ORGANIZATION - defaults to "devnomadic"
+#   SONAR_PROJECT_KEY  - defaults to "devnomadic_CrowdSecFirewall"
+#
+# The Free plan only analyzes main and pull requests into main, so other branches
+# (bugfix/*, feature/*) are scanned once they have a pull request into main.
+name: SonarQube
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: sonarqube-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION || 'devnomadic' }}
+  SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY || 'devnomadic_CrowdSecFirewall' }}
+
+jobs:
+  sonarqube:
+    name: SonarQube Cloud Analysis
+    runs-on: ubuntu-latest
+    # Secrets are not available to PRs from forks, so skip those
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # full history for accurate blame / new-code detection
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Test with coverage
+        run: >-
+          node --test --experimental-test-coverage
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=lcov --test-reporter-destination=lcov.info
+
+      # Only runs when every step above passed. A cancelled or failed run would upload a scan with
+      # no test coverage, which fails the quality gate on the pull request
+      - name: SonarQube analysis
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.host.url=https://sonarcloud.io
+            -Dsonar.organization=${{ env.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ env.SONAR_PROJECT_KEY }}
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300

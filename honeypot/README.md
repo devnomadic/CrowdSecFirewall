@@ -16,6 +16,9 @@ flowchart LR
     ghcr -.->|pull image| app
 ```
 
+The decoy looks like a WordPress site with an exposed `.git` folder. The repository is fake and
+holds no secrets.
+
 It detects web attacks only (probing, scanning, login guessing). Reporting an IP does not
 guarantee that it appears on your blocklist.
 
