@@ -106,10 +106,6 @@ if [[ -n "$ABUSEIPDB_API_KEY" ]]; then
     echo "AbuseIPDB reporting enabled"
 fi
 
-# SSH for debugging from the Azure portal. Host keys are made here, not baked into the image.
-ssh-keygen -A
-/usr/sbin/sshd
-
 mkdir -p /var/log/nginx /run/nginx
 touch /var/log/nginx/access.log
 nginx

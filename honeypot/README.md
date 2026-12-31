@@ -89,19 +89,6 @@ scenario name and a category. Use a key of its own, so you can revoke it, and re
 - Addresses in `ALLOWLIST` are never treated as attackers, so test from somewhere else.
 - Anyone who breaks into the honeypot could read the key.
 
-## SSH into the container
-
-Sign in to Azure, then open **SSH** under *Development Tools* on the web app, or go to
-`https://YOUR-APP-NAME.scm.azurewebsites.net/webssh/host`. Then, for example:
-
-```sh
-cscli alerts list
-cscli metrics
-```
-
-Anyone who can sign in to the app's management site gets a root shell. Port 2222 is not
-published on the public site.
-
 ## Change the address
 
 Set `HONEYPOT_GENERATION` to a new value (for example `2`) and run the workflow. The app is
