@@ -14,18 +14,16 @@ Cloudflare resources. Designed for the Workers Free plan.
 
 - `src/worker.js`: checks each request, and syncs the list on a cron trigger
 - `src/reporter.js`: optionally reports probing IPs to AbuseIPDB and CrowdSec
-- `terraform/`: KV namespace, Worker, cron trigger, routes
-- [honeypot/](honeypot/README.md): optional decoy site on Azure that reports attackers to CrowdSec
+- `terraform/`: KV namespaces, Workers, cron trigger, routes; `terraform/honeypot/` for Azure
+- [honeypot/](honeypot/README.md): optional decoy site on Azure that reports attackers to CrowdSec and AbuseIPDB
 
 ## Infrastructure
 
 ```mermaid
 flowchart LR
     visitor([Visitor])
+    scanner([Scanners and bots])
     origin[(Origin server)]
-    crowdsec["CrowdSec Console<br/>Raw IP List integration"]
-    tf["Terraform<br/>GitHub Actions"]
-    state[("R2 bucket<br/>Terraform state")]
 
     subgraph cf["Cloudflare"]
         route["Workers routes<br/>(proxied zone)"]
@@ -33,7 +31,18 @@ flowchart LR
         worker["Worker<br/>crowdsec-firewall"]
         kv[("Workers KV<br/>list, meta")]
         reporter["Worker<br/>crowdsec-firewall-reporter"]
-        reported[("Workers KV<br/>reported IPs")]
+        reported[("Workers KV<br/>reported IPs, CrowdSec login")]
+    end
+
+    subgraph az["Azure (optional honeypot)"]
+        honeypot["App Service B1<br/>nginx decoy + CrowdSec engine"]
+        vault[("Key Vault<br/>engine credentials")]
+    end
+
+    subgraph ext["Reporting and blocklists"]
+        console["CrowdSec Console<br/>Raw IP List integration"]
+        capi["CrowdSec<br/>Central API"]
+        abuse["AbuseIPDB"]
     end
 
     visitor -->|HTTPS request| route
@@ -42,20 +51,46 @@ flowchart LR
     worker -->|otherwise: forward| origin
 
     cron -->|starts sync| worker
-    worker -->|"pull list, at most once per 24 h<br/>(HTTPS, Basic Auth)"| crowdsec
+    worker -->|"pull list, at most once per 24 h"| console
     worker <-->|read and write list| kv
 
     worker -->|"failed requests<br/>(service binding)"| reporter
     reporter <--> reported
-    reporter -->|"report probes, if enabled"| abuseipdb["AbuseIPDB"]
-    reporter -->|"signals, if enabled"| capi["CrowdSec<br/>Central API"]
+    reporter -->|"signals, if enabled"| capi
+    reporter -->|"reports, if enabled"| abuse
 
-    tf -.->|creates and configures| cf
-    tf -.->|reads and writes state| state
+    scanner -->|probes the decoy| honeypot
+    honeypot <--> vault
+    honeypot -->|attack signals| capi
+    honeypot -->|"reports, if key set"| abuse
 ```
 
-Solid lines are runtime traffic; dotted lines are deployment. Responses from the origin return
-to the visitor through Cloudflare.
+| Part | Runs on | What it does |
+| --- | --- | --- |
+| Firewall Worker | Cloudflare | Blocks listed IPs and passes failed requests to the reporter |
+| Reporting Worker | Cloudflare, no public route | Matches probes. [Logs only until enabled](#report-probes-to-abuseipdb-and-crowdsec) |
+| [Honeypot](honeypot/README.md) | Azure App Service | Optional, separate from the firewall. Its CrowdSec engine detects attacks on a decoy site |
+
+Responses from the origin return to the visitor through Cloudflare.
+
+### Deployment
+
+```mermaid
+flowchart LR
+    gha["GitHub Actions"]
+    state[("R2 bucket<br/>Terraform state")]
+    cf["Cloudflare<br/>Workers, KV, routes, cron"]
+    ghcr["ghcr.io<br/>honeypot image"]
+    az["Azure<br/>App Service, Key Vault"]
+
+    gha -->|"deploy: terraform"| cf
+    gha -->|"deploy-honeypot: push image"| ghcr
+    gha -->|"deploy-honeypot: terraform"| az
+    ghcr -->|pull image| az
+    gha <-->|state for both| state
+```
+
+Both workflows run `terraform plan` on pull requests to `main`, and apply only from `main`.
 
 ## Setup
 
