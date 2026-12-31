@@ -1,5 +1,14 @@
 # CrowdSec firewall on Cloudflare Workers
 
+[![deploy](https://github.com/devnomadic/CrowdSecFirewall/actions/workflows/deploy.yml/badge.svg)](https://github.com/devnomadic/CrowdSecFirewall/actions/workflows/deploy.yml)
+[![deploy-honeypot](https://github.com/devnomadic/CrowdSecFirewall/actions/workflows/deploy-honeypot.yml/badge.svg)](https://github.com/devnomadic/CrowdSecFirewall/actions/workflows/deploy-honeypot.yml)
+[![SonarQube](https://github.com/devnomadic/CrowdSecFirewall/actions/workflows/sonarqube.yml/badge.svg)](https://github.com/devnomadic/CrowdSecFirewall/actions/workflows/sonarqube.yml)
+[![SonarQube OSS](https://github.com/devnomadic/CrowdSecFirewall/actions/workflows/sonarqube-oss.yml/badge.svg)](https://github.com/devnomadic/CrowdSecFirewall/actions/workflows/sonarqube-oss.yml)
+
+<a href="https://www.abuseipdb.com/user/200864" title="AbuseIPDB is an IP address blacklist for webmasters and sysadmins to report IP addresses engaging in abusive behavior on their networks">
+  <img src="https://www.abuseipdb.com/contributor/200864.svg?theme=dark" alt="AbuseIPDB Contributor Badge" width="261" height="65">
+</a>
+
 Blocks requests from IPs on a CrowdSec Console blocklist with a `403`. Terraform manages all
 Cloudflare resources. Designed for the Workers Free plan.
 
@@ -125,3 +134,14 @@ Anyone who can push a branch to this repository can change the workflow and read
 ```sh
 npm test
 ```
+
+## Code analysis
+
+Two SonarQube workflows run the tests with coverage and scan the repository.
+
+| Workflow | Runs on | Needs | Results |
+| --- | --- | --- | --- |
+| `sonarqube.yml` (SonarQube Cloud) | `main` and pull requests into `main` | `SONAR_TOKEN` secret | sonarcloud.io |
+| `sonarqube-oss.yml` (Community Build) | pushes to `main`, `develop`, `feature/*`, `bugfix/*`, `copilot/*` | nothing | run summary and `sonarqube-oss-report` artifact |
+
+SonarQube Cloud needs a one-time setup, described at the top of `.github/workflows/sonarqube.yml`.
