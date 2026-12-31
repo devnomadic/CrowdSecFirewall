@@ -13,6 +13,7 @@ Blocks requests from IPs on a CrowdSec Console blocklist with a `403`. Terraform
 Cloudflare resources. Designed for the Workers Free plan.
 
 - `src/worker.js`: checks each request, and syncs the list on a cron trigger
+- `src/reporter.js`: optionally reports probing IPs to AbuseIPDB and CrowdSec
 - `terraform/`: KV namespace, Worker, cron trigger, routes
 - [honeypot/](honeypot/README.md): optional decoy site on Azure that reports attackers to CrowdSec
 
@@ -31,6 +32,8 @@ flowchart LR
         cron["Cron trigger<br/>hourly at :17"]
         worker["Worker<br/>crowdsec-firewall"]
         kv[("Workers KV<br/>list, meta")]
+        reporter["Worker<br/>crowdsec-firewall-reporter"]
+        reported[("Workers KV<br/>reported IPs")]
     end
 
     visitor -->|HTTPS request| route
@@ -41,6 +44,11 @@ flowchart LR
     cron -->|starts sync| worker
     worker -->|"pull list, at most once per 24 h<br/>(HTTPS, Basic Auth)"| crowdsec
     worker <-->|read and write list| kv
+
+    worker -->|"failed requests<br/>(service binding)"| reporter
+    reporter <--> reported
+    reporter -->|"report probes, if enabled"| abuseipdb["AbuseIPDB"]
+    reporter -->|"signals, if enabled"| capi["CrowdSec<br/>Central API"]
 
     tf -.->|creates and configures| cf
     tf -.->|reads and writes state| state
@@ -110,6 +118,30 @@ To approve each deploy by hand, add required reviewers to the `production` envir
 - Worker logs in the dashboard show `synced N entries` after the first run.
 - To test blocking, pick an address you can send from that is not in `allowlist`, then add it
   to the list in KV (keep the leading and trailing newline). The next sync overwrites it.
+
+## Report probes to AbuseIPDB and CrowdSec
+
+The firewall passes each failed request (status 400 or higher) to a second Worker: IP, path and
+status only. That Worker matches probes for `.env`, `.git`, credential and `wp-config.php` files,
+PHPUnit exploits, and WordPress paths that return 404. The rules are in `src/reporter.js`.
+
+Both start in **log-only** mode. The logs show `would report <ip> to ...`.
+
+1. Check those logs for a few days.
+2. Set the variable `ABUSEIPDB_REPORTING` to `true`. The key is the `ABUSEIPDB_API_KEY`
+   repository secret, shared with the honeypot.
+3. For CrowdSec, set the variable `CROWDSEC_REPORTING` to `true`. No key is needed: the Worker
+   registers itself and keeps its login in KV.
+4. Run the `deploy` workflow.
+
+The CrowdSec signals use this Worker's own scenario names (`custom/http-*`) and follow the
+[CrowdSec Python SDK](https://github.com/crowdsecurity/python-capi-sdk). CrowdSec asks to be
+contacted to register custom scenarios, so do that and read their terms before enabling it.
+
+- Each IP is reported at most about once a day. Addresses in `ALLOWLIST` are never forwarded.
+- Being on the blocklist is not enough: a blocked IP is reported only if it also requested a probe path.
+- A site that answers 200 for missing pages produces no reports for them.
+- Read the [reporting policy](https://www.abuseipdb.com/reporting-policy) before enabling it.
 
 ## Behaviour and limits
 

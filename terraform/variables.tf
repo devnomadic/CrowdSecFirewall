@@ -46,3 +46,22 @@ variable "allowlist" {
   type        = list(string)
   default     = []
 }
+
+variable "abuseipdb_api_key" {
+  description = "AbuseIPDB API key for the reporting Worker. Empty to only log."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "report_enabled" {
+  description = "Send reports to AbuseIPDB. When false, the reporting Worker only logs what it would report."
+  type        = bool
+  default     = false
+}
+
+variable "crowdsec_report_enabled" {
+  description = "Send signals to CrowdSec. When false, the reporting Worker only logs what it would send."
+  type        = bool
+  default     = false
+}

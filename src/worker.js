@@ -114,10 +114,14 @@ async function load(env) {
   return data;
 }
 
+function isAllowed(ip, env) {
+  const allow = (env.ALLOWLIST ?? "").split(",").filter((s) => s.trim()).map(parseCidr);
+  return inRanges(ip, allow);
+}
+
 export async function isBlocked(rawIp, env) {
   const ip = normalizeIp(rawIp);
-  const allow = (env.ALLOWLIST ?? "").split(",").filter((s) => s.trim()).map(parseCidr);
-  if (inRanges(ip, allow)) return false;
+  if (isAllowed(ip, env)) return false;
   const { list, ranges } = await load(env);
   return list.includes(`\n${ip}\n`) || inRanges(ip, ranges);
 }
@@ -126,23 +130,46 @@ export function resetCache() {
   cache = undefined;
 }
 
+// Hands failed requests to the reporting Worker after the visitor has the response.
+// Only the address, path and status are sent; query strings stay here.
+function forwardFailure(request, status, env, ctx) {
+  try {
+    const ip = request.headers.get("CF-Connecting-IP");
+    if (!env.REPORTER || !ip || status < 400 || isAllowed(normalizeIp(ip), env)) return;
+    const body = JSON.stringify({ ip, path: new URL(request.url).pathname, status });
+    ctx.waitUntil(
+      env.REPORTER.fetch("https://reporter/", { method: "POST", body }).catch((err) =>
+        console.error(`reporter failed: ${err.message}`),
+      ),
+    );
+  } catch (err) {
+    console.error(`reporter failed: ${err.message}`);
+  }
+}
+
+async function respond(request, env) {
+  try {
+    const ip = request.headers.get("CF-Connecting-IP");
+    if (ip && (await isBlocked(ip, env))) {
+      console.log(`blocked ${ip} ${request.method} ${request.url}`);
+      return new Response("Access denied\n", {
+        status: 403,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+  } catch (err) {
+    // Fail open: a broken firewall must not take the site down.
+    console.error(`lookup failed: ${err.message}`);
+  }
+  return fetch(request);
+}
+
 export default {
   async fetch(request, env, ctx) {
     ctx.passThroughOnException();
-    try {
-      const ip = request.headers.get("CF-Connecting-IP");
-      if (ip && (await isBlocked(ip, env))) {
-        console.log(`blocked ${ip} ${request.method} ${request.url}`);
-        return new Response("Access denied\n", {
-          status: 403,
-          headers: { "Cache-Control": "no-store" },
-        });
-      }
-    } catch (err) {
-      // Fail open: a broken firewall must not take the site down.
-      console.error(`lookup failed: ${err.message}`);
-    }
-    return fetch(request);
+    const response = await respond(request, env);
+    forwardFailure(request, response.status, env, ctx);
+    return response;
   },
 
   async scheduled(controller, env) {

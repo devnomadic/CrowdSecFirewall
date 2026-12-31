@@ -82,7 +82,7 @@ Check the price for your region.
 ## Report to AbuseIPDB
 
 With `ABUSEIPDB_API_KEY` set, each IP the engine bans is also reported to AbuseIPDB with the
-scenario name and a category. Use a key of its own, so you can revoke it, and read the
+scenario name and a category. The firewall's reporting Worker uses the same key, so revoking it stops both. Read the
 [reporting policy](https://www.abuseipdb.com/reporting-policy) first.
 
 - IPs from downloaded blocklists and the CrowdSec test request are not reported.
