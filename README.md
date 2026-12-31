@@ -13,24 +13,36 @@ Blocks requests from IPs on a CrowdSec Console blocklist with a `403`. Terraform
 Cloudflare resources. Designed for the Workers Free plan.
 
 - `src/worker.js`: checks each request, and syncs the list on a cron trigger
-- `terraform/`: KV namespace, Worker, cron trigger, routes
-- [honeypot/](honeypot/README.md): optional decoy site on Azure that reports attackers to CrowdSec
+- `src/reporter.js`: optionally reports probing IPs to AbuseIPDB and CrowdSec
+- `terraform/`: KV namespaces, Workers, cron trigger, routes; `terraform/honeypot/` for Azure
+- [honeypot/](honeypot/README.md): optional decoy site on Azure that reports attackers to CrowdSec and AbuseIPDB
 
 ## Infrastructure
 
 ```mermaid
 flowchart LR
     visitor([Visitor])
+    scanner([Scanners and bots])
     origin[(Origin server)]
-    crowdsec["CrowdSec Console<br/>Raw IP List integration"]
-    tf["Terraform<br/>GitHub Actions"]
-    state[("R2 bucket<br/>Terraform state")]
 
     subgraph cf["Cloudflare"]
         route["Workers routes<br/>(proxied zone)"]
         cron["Cron trigger<br/>hourly at :17"]
         worker["Worker<br/>crowdsec-firewall"]
         kv[("Workers KV<br/>list, meta")]
+        reporter["Worker<br/>crowdsec-firewall-reporter"]
+        reported[("Workers KV<br/>reported IPs, CrowdSec login")]
+    end
+
+    subgraph az["Azure (optional honeypot)"]
+        honeypot["App Service B1<br/>nginx decoy + CrowdSec engine"]
+        vault[("Key Vault<br/>engine credentials")]
+    end
+
+    subgraph ext["Reporting and blocklists"]
+        console["CrowdSec Console<br/>Raw IP List integration"]
+        capi["CrowdSec<br/>Central API"]
+        abuse["AbuseIPDB"]
     end
 
     visitor -->|HTTPS request| route
@@ -39,15 +51,46 @@ flowchart LR
     worker -->|otherwise: forward| origin
 
     cron -->|starts sync| worker
-    worker -->|"pull list, at most once per 24 h<br/>(HTTPS, Basic Auth)"| crowdsec
+    worker -->|"pull list, at most once per 24 h"| console
     worker <-->|read and write list| kv
 
-    tf -.->|creates and configures| cf
-    tf -.->|reads and writes state| state
+    worker -->|"failed requests<br/>(service binding)"| reporter
+    reporter <--> reported
+    reporter -->|"signals, if enabled"| capi
+    reporter -->|"reports, if enabled"| abuse
+
+    scanner -->|probes the decoy| honeypot
+    honeypot <--> vault
+    honeypot -->|attack signals| capi
+    honeypot -->|"reports, if key set"| abuse
 ```
 
-Solid lines are runtime traffic; dotted lines are deployment. Responses from the origin return
-to the visitor through Cloudflare.
+| Part | Runs on | What it does |
+| --- | --- | --- |
+| Firewall Worker | Cloudflare | Blocks listed IPs and passes failed requests to the reporter |
+| Reporting Worker | Cloudflare, no public route | Matches probes. [Logs only until enabled](#report-probes-to-abuseipdb-and-crowdsec) |
+| [Honeypot](honeypot/README.md) | Azure App Service | Optional, separate from the firewall. Its CrowdSec engine detects attacks on a decoy site |
+
+Responses from the origin return to the visitor through Cloudflare.
+
+### Deployment
+
+```mermaid
+flowchart LR
+    gha["GitHub Actions"]
+    state[("R2 bucket<br/>Terraform state")]
+    cf["Cloudflare<br/>Workers, KV, routes, cron"]
+    ghcr["ghcr.io<br/>honeypot image"]
+    az["Azure<br/>App Service, Key Vault"]
+
+    gha -->|"deploy: terraform"| cf
+    gha -->|"deploy-honeypot: push image"| ghcr
+    gha -->|"deploy-honeypot: terraform"| az
+    ghcr -->|pull image| az
+    gha <-->|state for both| state
+```
+
+Both workflows run `terraform plan` on pull requests to `main`, and apply only from `main`.
 
 ## Setup
 
@@ -110,6 +153,30 @@ To approve each deploy by hand, add required reviewers to the `production` envir
 - Worker logs in the dashboard show `synced N entries` after the first run.
 - To test blocking, pick an address you can send from that is not in `allowlist`, then add it
   to the list in KV (keep the leading and trailing newline). The next sync overwrites it.
+
+## Report probes to AbuseIPDB and CrowdSec
+
+The firewall passes each failed request (status 400 or higher) to a second Worker: IP, path and
+status only. That Worker matches probes for `.env`, `.git`, credential and `wp-config.php` files,
+PHPUnit exploits, and WordPress paths that return 404. The rules are in `src/reporter.js`.
+
+Both start in **log-only** mode. The logs show `would report <ip> to ...`.
+
+1. Check those logs for a few days.
+2. Set the variable `ABUSEIPDB_REPORTING` to `true`. The key is the `ABUSEIPDB_API_KEY`
+   repository secret, shared with the honeypot.
+3. For CrowdSec, set the variable `CROWDSEC_REPORTING` to `true`. No key is needed: the Worker
+   registers itself and keeps its login in KV.
+4. Run the `deploy` workflow.
+
+The CrowdSec signals use this Worker's own scenario names (`custom/http-*`) and follow the
+[CrowdSec Python SDK](https://github.com/crowdsecurity/python-capi-sdk). CrowdSec asks to be
+contacted to register custom scenarios, so do that and read their terms before enabling it.
+
+- Each IP is reported at most about once a day. Addresses in `ALLOWLIST` are never forwarded.
+- Being on the blocklist is not enough: a blocked IP is reported only if it also requested a probe path.
+- A site that answers 200 for missing pages produces no reports for them.
+- Read the [reporting policy](https://www.abuseipdb.com/reporting-policy) before enabling it.
 
 ## Behaviour and limits
 
