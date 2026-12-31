@@ -82,6 +82,8 @@ fi
 # Requests from these addresses are never treated as attacks.
 if [[ -n "$ALLOWLIST" ]]; then
     mkdir -p /etc/crowdsec/parsers/s02-enrich
+    # $all belongs to yq, so the shell must not expand it.
+    # shellcheck disable=SC2016
     yq -n '.name = "decoy/allowlist" | .description = "Own addresses" |
         .whitelist.reason = "own address" |
         (strenv(ALLOWLIST) | split(",")) as $all |
