@@ -116,9 +116,14 @@ Both workflows run `terraform plan` on pull requests to `main`, and apply only f
    terraform apply
    ```
 
-5. **Route failure mode**: in the dashboard, set each route's request limit failure mode to
-   *Fail open*. The Terraform provider has no setting for it. Without this, visitors can get
-   error 1027 once the daily request limit is used up.
+5. **Route failure mode**: decide what happens once the Free plan's daily request limit is used
+   up, and set it on each route in the dashboard. The Terraform provider has no setting for it.
+   - *Fail open* keeps the site up, but requests skip the firewall until the limit resets. Anyone
+     who sends enough requests can use up the limit on purpose.
+   - *Fail closed* never skips the firewall, but visitors get error 1027 until the reset.
+
+   Choose *Fail open* if uptime matters more than blocking. The Workers Paid plan has no daily
+   request limit.
 
 The first sync runs at the next :17 past the hour. Until then nothing is blocked.
 

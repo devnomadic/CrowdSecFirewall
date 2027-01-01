@@ -32,10 +32,38 @@ function parseCidr(entry) {
   const [ip, len] = entry.trim().split("/");
   const v6 = ip.includes(":");
   const width = v6 ? 128 : 32;
-  const bits = len === undefined ? width : Number(len);
-  if (!Number.isInteger(bits) || bits < 0 || bits > width) throw new Error(`bad CIDR: ${entry}`);
+  // Number("") is 0, so "10.0.0.0/" would otherwise match every address.
+  const bits = len === undefined ? width : /^\d+$/.test(len) ? Number(len) : -1;
+  if (bits < 0 || bits > width) throw new Error(`bad CIDR: ${entry}`);
   const shift = BigInt(width - bits);
   return { v6, shift, prefix: ipToBigInt(ip) >> shift };
+}
+
+// One bad entry is skipped, so it cannot switch off the rest.
+function parseRanges(entries) {
+  return entries.flatMap((entry) => {
+    try {
+      return [parseCidr(entry)];
+    } catch (err) {
+      console.error(`skipped entry: ${err.message}`);
+      return [];
+    }
+  });
+}
+
+// Lookups compare text, so IPv6 entries must be written the same way as the visitor's address.
+// Only lines with a leading zero or a run of zero groups are rewritten, to stay within CPU limits.
+const LONG_IPV6 = /^(?=[^\n]*:)(?=[^\n]*(?:(?<![0-9a-f])0[0-9a-f]|(?<![0-9a-f])0:0(?![0-9a-f])|::0(?![0-9a-f])|(?<![0-9a-f])0::))[0-9a-f:]+$/gm;
+
+function canonicalize(text) {
+  if (!text.includes(":")) return text;
+  return text.replace(LONG_IPV6, (line) => {
+    try {
+      return normalizeIp(line);
+    } catch {
+      return line;
+    }
+  });
 }
 
 function inRanges(ip, ranges) {
@@ -81,10 +109,12 @@ async function fetchList(env) {
     // Guards against storing an HTML or JSON error page as the list.
     if (!/^[0-9a-f.:/]+(\n|$)/.test(text)) throw new Error("response is not an IP list");
     const lines = countLines(text) + 1;
-    list += `${text}\n`;
+    list += `${canonicalize(text)}\n`;
     count += lines;
     // A short page is the last one; an oversized one means paging was ignored.
     if (lines !== PAGE_SIZE) break;
+    // A partial list still blocks more than an old one, but must not go unnoticed.
+    if (page === MAX_PAGES) console.error(`blocklist truncated at ${count} entries; raise MAX_PAGES`);
   }
   return { list, count };
 }
@@ -109,14 +139,22 @@ async function load(env) {
     env.BLOCKLIST.get("list", { cacheTtl: CACHE_SECONDS }),
     env.BLOCKLIST.get("meta", { type: "json", cacheTtl: CACHE_SECONDS }),
   ]);
-  const data = { list: list ?? "", ranges: (meta?.cidrs ?? []).map(parseCidr) };
+  const data = { list: list ?? "", ranges: parseRanges(meta?.cidrs ?? []) };
   cache = { expires: Date.now() + CACHE_SECONDS * 1000, data };
   return data;
 }
 
 function isAllowed(ip, env) {
-  const allow = (env.ALLOWLIST ?? "").split(",").filter((s) => s.trim()).map(parseCidr);
+  const allow = parseRanges((env.ALLOWLIST ?? "").split(",").filter((s) => s.trim()));
   return inRanges(ip, allow);
+}
+
+// With Cloudflare's Pseudo IPv4 set to overwrite headers, an IPv6 visitor shows up as a made-up
+// address in 240.0.0.0/4. Only then is CF-Connecting-IPv6 read: otherwise a client could send it.
+function clientIp(request) {
+  const ip = request.headers.get("CF-Connecting-IP");
+  const pseudo = ip && !ip.includes(":") && Number(ip.split(".")[0]) >= 240;
+  return (pseudo && request.headers.get("CF-Connecting-IPv6")) || ip;
 }
 
 export async function isBlocked(rawIp, env) {
@@ -134,7 +172,7 @@ export function resetCache() {
 // Only the address, path and status are sent; query strings stay here.
 function forwardFailure(request, status, env, ctx) {
   try {
-    const ip = request.headers.get("CF-Connecting-IP");
+    const ip = clientIp(request);
     if (!env.REPORTER || !ip || status < 400 || isAllowed(normalizeIp(ip), env)) return;
     const body = JSON.stringify({ ip, path: new URL(request.url).pathname, status });
     ctx.waitUntil(
@@ -149,7 +187,7 @@ function forwardFailure(request, status, env, ctx) {
 
 async function respond(request, env) {
   try {
-    const ip = request.headers.get("CF-Connecting-IP");
+    const ip = clientIp(request);
     if (ip && (await isBlocked(ip, env))) {
       console.log(`blocked ${ip} ${request.method} ${request.url}`);
       return new Response("Access denied\n", {

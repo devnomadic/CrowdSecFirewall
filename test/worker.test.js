@@ -93,3 +93,47 @@ test("fetch handler returns 403 when blocked and fails open on KV errors", async
   };
   assert.equal(await (await worker.fetch(req, env, ctx)).text(), "origin");
 });
+
+test("matches IPv6 entries however they are written", async (t) => {
+  const env = makeEnv();
+  serve(t, "2001:0db8:0000:0000:0000:0000:0000:0001\n2001:db8:0:0:0:0:0:2\n2001:db8::3\n2001:db8::0:4\n");
+  await sync(env);
+  for (const ip of ["2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8::4"]) {
+    assert.equal(await isBlocked(ip, env), true, ip);
+  }
+});
+
+test("a bad entry is skipped without disabling or widening the block", async (t) => {
+  const env = makeEnv({ ALLOWLIST: "nonsense/8" });
+  serve(t, "1.2.3.4\n10.0.0.0/\n10.0.0.0/99\n192.0.2.0/24\n");
+  t.mock.method(console, "error", () => {});
+  await sync(env);
+  assert.equal(await isBlocked("1.2.3.4", env), true);
+  assert.equal(await isBlocked("192.0.2.9", env), true);
+  assert.equal(await isBlocked("8.8.8.8", env), false);
+});
+
+test("says so when the list is cut off at the page limit", async (t) => {
+  const env = makeEnv();
+  let page = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    page++;
+    return new Response(Array.from({ length: 50000 }, (_, i) => `10.${page}.${i >> 8}.${i & 255}`).join("\n"));
+  });
+  const error = t.mock.method(console, "error", () => {});
+  await sync(env);
+  assert.match(error.mock.calls[0].arguments[0], /truncated at 500000/);
+});
+
+test("checks the real IPv6 address behind Pseudo IPv4, and ignores the header otherwise", async (t) => {
+  const env = makeEnv();
+  env.store.set("list", "\n2001:db8::1\n1.2.3.4\n");
+  serve(t, "origin");
+  const ctx = { passThroughOnException() {} };
+  const status = async (ip, ipv6) => {
+    const headers = { "CF-Connecting-IP": ip, "CF-Connecting-IPv6": ipv6 };
+    return (await worker.fetch(new Request("https://site.example/", { headers }), env, ctx)).status;
+  };
+  assert.equal(await status("240.1.2.3", "2001:db8::1"), 403);
+  assert.equal(await status("1.2.3.4", "2001:db8::99"), 403);
+});
