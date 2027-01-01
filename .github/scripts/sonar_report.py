@@ -121,6 +121,11 @@ def issue_tables(rows, heading):
     return lines
 
 
+def csv_cell(value):
+    """Stop a spreadsheet from running text that starts like a formula."""
+    return f"'{value}" if str(value).startswith(('=', '+', '-', '@', '\t', '\r')) else value
+
+
 def export_issues(issues, note):
     """Write the issues to issues.csv (worst first) and issues.md (grouped by file) and return the rows."""
     rank = {s: n for n, s in enumerate(SEVERITIES)}
@@ -131,7 +136,7 @@ def export_issues(issues, note):
     with open(OUT / 'issues.csv', 'w', newline='', encoding='utf-8-sig') as fh:
         writer = csv.DictWriter(fh, ISSUE_FIELDS)
         writer.writeheader()
-        writer.writerows(rows)
+        writer.writerows({k: csv_cell(v) for k, v in row.items()} for row in rows)
 
     lines = [f'# SonarQube issues: {len(rows)}', '', *note, *issue_tables(rows, '##')]
     (OUT / 'issues.md').write_text('\n'.join(lines), encoding='utf-8')

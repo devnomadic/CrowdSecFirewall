@@ -59,7 +59,8 @@ const LONG_FORM = /(?:^|:)(?:0[0-9a-f]|0:0(?::|$)|0::)|::0(?::|$)/;
 function canonicalize(text) {
   if (!text.includes(":")) return text;
   return text.replace(IPV6_LINE, (line) => {
-    if (!LONG_FORM.test(line)) return line;
+    const single = line.includes("::") && line.split(":").filter(Boolean).length === 7;
+    if (!single && !LONG_FORM.test(line)) return line;
     try {
       return normalizeIp(line);
     } catch {
@@ -199,7 +200,9 @@ export default {
     try {
       const ip = clientIp(request);
       if (ip && (await isBlocked(ip, env))) {
-        console.log(`blocked ${ip} ${request.method} ${request.url}`);
+        // Path only: query strings can hold tokens and personal data.
+        const { host, pathname } = new URL(request.url);
+        console.log(`blocked ${ip} ${request.method} ${host}${pathname}`);
         // Not forwarded: its 403s would get an address reported just for being on the list.
         return new Response("Access denied\n", {
           status: 403,

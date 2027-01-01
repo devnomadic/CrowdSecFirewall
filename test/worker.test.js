@@ -96,9 +96,9 @@ test("fetch handler returns 403 when blocked and fails open on KV errors", async
 
 test("matches IPv6 entries however they are written", async (t) => {
   const env = makeEnv();
-  serve(t, "2001:0db8:0000:0000:0000:0000:0000:0001\n2001:db8:0:0:0:0:0:2\n2001:db8::3\n2001:db8::0:4\n");
+  serve(t, "2001:0db8:0000:0000:0000:0000:0000:0001\n2001:db8:0:0:0:0:0:2\n2001:db8::3\n2001:db8::0:4\n3:13:16::16:1:8:5\n");
   await sync(env);
-  for (const ip of ["2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8::4"]) {
+  for (const ip of ["2001:db8::1", "2001:db8::2", "2001:db8::3", "2001:db8::4", "3:13:16:0:16:1:8:5"]) {
     assert.equal(await isBlocked(ip, env), true, ip);
   }
 });
@@ -136,4 +136,13 @@ test("checks the real IPv6 address behind Pseudo IPv4, and ignores the header ot
   };
   assert.equal(await status("240.1.2.3", "2001:db8::1"), 403);
   assert.equal(await status("1.2.3.4", "2001:db8::99"), 403);
+});
+
+test("logs a blocked request without its query string", async (t) => {
+  const env = makeEnv();
+  env.store.set("list", "\n1.2.3.4\n");
+  const log = t.mock.method(console, "log", () => {});
+  const req = new Request("https://site.example/a?token=secret", { headers: { "CF-Connecting-IP": "1.2.3.4" } });
+  await worker.fetch(req, env, { passThroughOnException() {} });
+  assert.equal(log.mock.calls[0].arguments[0], "blocked 1.2.3.4 GET site.example/a");
 });
