@@ -13,7 +13,7 @@ Blocks requests from IPs on a CrowdSec Console blocklist with a `403`. Terraform
 Cloudflare resources. Designed for the Workers Free plan.
 
 - `src/worker.js`: checks each request, and syncs the list on a cron trigger
-- `src/reporter.js`: optionally reports probing IPs to AbuseIPDB and CrowdSec
+- `src/reporter.js`: optionally forwards requests to the honeypot for analysis
 - `terraform/`: KV namespaces, Workers, cron trigger, routes; `terraform/honeypot/` for Azure
 - [honeypot/](honeypot/README.md): optional decoy site on Azure that reports attackers to CrowdSec and AbuseIPDB
 
@@ -31,7 +31,6 @@ flowchart LR
         worker["Worker<br/>crowdsec-firewall"]
         kv[("Workers KV<br/>list, meta")]
         reporter["Worker<br/>crowdsec-firewall-reporter"]
-        reported[("Workers KV<br/>reported IPs, CrowdSec login")]
     end
 
     subgraph az["Azure (optional honeypot)"]
@@ -54,10 +53,8 @@ flowchart LR
     worker -->|"pull list, at most once per 24 h"| console
     worker <-->|read and write list| kv
 
-    worker -->|"failed requests<br/>(service binding)"| reporter
-    reporter <--> reported
-    reporter -->|"signals, if enabled"| capi
-    reporter -->|"reports, if enabled"| abuse
+    worker -->|"served requests<br/>(service binding)"| reporter
+    reporter -->|"log lines, if enabled<br/>(HTTPS, shared key)"| honeypot
 
     scanner -->|probes the decoy| honeypot
     honeypot <--> vault
@@ -67,9 +64,9 @@ flowchart LR
 
 | Part | Runs on | What it does |
 | --- | --- | --- |
-| Firewall Worker | Cloudflare | Blocks listed IPs and passes failed requests to the reporter |
-| Reporting Worker | Cloudflare, no public route | Matches probes. [Logs only until enabled](#report-probes-to-abuseipdb-and-crowdsec) |
-| [Honeypot](honeypot/README.md) | Azure App Service | Optional, separate from the firewall. Its CrowdSec engine detects attacks on a decoy site |
+| Firewall Worker | Cloudflare | Blocks listed IPs and passes served requests to the reporter |
+| Reporting Worker | Cloudflare, no public route | Sends requests to the honeypot. [Logs only until enabled](#analyse-the-sites-traffic) |
+| [Honeypot](honeypot/README.md) | Azure App Service | Optional. Its CrowdSec engine detects attacks on a decoy site, and on your site if forwarding is on |
 
 Responses from the origin return to the visitor through Cloudflare.
 
@@ -159,29 +156,33 @@ To approve each deploy by hand, add required reviewers to the `production` envir
 - To test blocking, pick an address you can send from that is not in `allowlist`, then add it
   to the list in KV (keep the leading and trailing newline). The next sync overwrites it.
 
-## Report probes to AbuseIPDB and CrowdSec
+## Analyse the site's traffic
 
-The firewall passes each failed request (status 400 or higher) to a second Worker: IP, path and
-status only. That Worker matches probes for `.env`, `.git`, credential and `wp-config.php` files,
-PHPUnit exploits, and WordPress paths that return 404. The rules are in `src/reporter.js`.
+The firewall can send each request it serves to the [honeypot's](honeypot/README.md) CrowdSec
+engine, which detects attacks with its own scenarios and reports them to CrowdSec and AbuseIPDB.
+A second Worker, which has no public address, does the sending.
 
-Both start in **log-only** mode. The logs show `would report <ip> to ...`.
+Sent: IP, method, path, status and user agent. Not sent: query strings (so some attacks in them,
+such as SQL injection, go unnoticed), blocked requests, and anything from `ALLOWLIST` addresses.
 
-1. Check those logs for a few days.
-2. Set the variable `ABUSEIPDB_REPORTING` to `true`. The key is the `ABUSEIPDB_API_KEY`
-   repository secret, shared with the honeypot.
-3. For CrowdSec, set the variable `CROWDSEC_REPORTING` to `true`. No key is needed: the Worker
-   registers itself and keeps its login in KV.
-4. Run the `deploy` workflow.
+It starts in **log-only** mode: the `crowdsec-firewall-reporter` logs show `would forward <line>`.
+This shows what would be sent, not what the engine would flag. To turn it on:
 
-The CrowdSec signals use this Worker's own scenario names (`custom/http-*`) and follow the
-[CrowdSec Python SDK](https://github.com/crowdsecurity/python-capi-sdk). CrowdSec asks to be
-contacted to register custom scenarios, so do that and read their terms before enabling it.
+1. Deploy the honeypot, then add these under *Settings → Secrets and variables → Actions*, at
+   repository level:
 
-- Each IP is reported at most about once a day. Addresses in `ALLOWLIST` are never forwarded.
-- Being on the blocklist is not enough: a blocked IP is reported only if it also requested a probe path.
-- A site that answers 200 for missing pages produces no reports for them.
-- Read the [reporting policy](https://www.abuseipdb.com/reporting-policy) before enabling it.
+   | Name | Type | Value |
+   | --- | --- | --- |
+   | `HONEYPOT_INGEST_KEY` | secret | Output of `openssl rand -hex 32` |
+   | `FORWARD_TO_HONEYPOT` | variable | `true` |
+
+2. Run `deploy-honeypot`, then `deploy`.
+
+- Real visitors are now judged by the engine. Add your own addresses to `ALLOWLIST`.
+- If the honeypot is down, requests are not analysed or queued. The site is not affected.
+- Anyone who breaks into the honeypot can see the forwarded requests and read the key.
+- The firewall builds the honeypot's address from the `HONEYPOT_APP_NAME` variable, so run
+  `deploy` again after changing it.
 
 ## Behaviour and limits
 

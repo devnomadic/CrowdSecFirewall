@@ -66,9 +66,9 @@ jobs:
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       TF_VAR_app_name: ${{ vars.HONEYPOT_APP_NAME }}
-      TF_VAR_generation: ${{ vars.HONEYPOT_GENERATION || '1' }}
       TF_VAR_container_image: ${{ needs.image.outputs.image }}
       TF_VAR_abuseipdb_api_key: ${{ secrets.ABUSEIPDB_API_KEY }}
+      TF_VAR_ingest_key: ${{ secrets.HONEYPOT_INGEST_KEY }}
       TF_VAR_allowlist: ${{ vars.ALLOWLIST || '[]' }}
       TF_VAR_enroll_key: ${{ secrets.CROWDSEC_ENROLL_KEY }}
     steps:

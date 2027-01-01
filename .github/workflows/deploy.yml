@@ -48,9 +48,9 @@ jobs:
       TF_VAR_blocklist_url: ${{ secrets.BLOCKLIST_URL }}
       TF_VAR_blocklist_username: ${{ secrets.BLOCKLIST_USERNAME }}
       TF_VAR_blocklist_password: ${{ secrets.BLOCKLIST_PASSWORD }}
-      TF_VAR_abuseipdb_api_key: ${{ secrets.ABUSEIPDB_API_KEY }}
-      TF_VAR_report_enabled: ${{ vars.ABUSEIPDB_REPORTING == 'true' }}
-      TF_VAR_crowdsec_report_enabled: ${{ vars.CROWDSEC_REPORTING == 'true' }}
+      TF_VAR_forward_enabled: ${{ vars.FORWARD_TO_HONEYPOT == 'true' }}
+      TF_VAR_honeypot_url: ${{ vars.HONEYPOT_APP_NAME && format('https://{0}.azurewebsites.net', vars.HONEYPOT_APP_NAME) || '' }}
+      TF_VAR_honeypot_ingest_key: ${{ secrets.HONEYPOT_INGEST_KEY }}
     steps:
       # Names every unset value at once. Values are never printed.
       - name: Check settings

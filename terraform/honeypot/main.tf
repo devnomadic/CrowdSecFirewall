@@ -5,17 +5,6 @@ data "azurerm_resource_group" "honeypot" {
 
 data "azurerm_client_config" "current" {}
 
-# Part of the app's address. It only changes when var.generation does.
-resource "random_string" "app" {
-  length  = 6
-  upper   = false
-  special = false
-
-  keepers = {
-    generation = var.generation
-  }
-}
-
 resource "random_string" "vault" {
   length  = 12
   upper   = false
@@ -54,7 +43,7 @@ resource "azurerm_service_plan" "honeypot" {
 
 # This app is meant to be attacked. Its identity can only get and set secrets in the vault above.
 resource "azurerm_linux_web_app" "honeypot" {
-  name                = "${var.app_name}-${random_string.app.result}"
+  name                = var.app_name
   resource_group_name = data.azurerm_resource_group.honeypot.name
   location            = data.azurerm_resource_group.honeypot.location
   service_plan_id     = azurerm_service_plan.honeypot.id
@@ -85,6 +74,7 @@ resource "azurerm_linux_web_app" "honeypot" {
       WEBSITES_CONTAINER_START_TIME_LIMIT = "600"
     },
     var.abuseipdb_api_key == "" ? {} : { ABUSEIPDB_API_KEY = var.abuseipdb_api_key },
+    var.ingest_key == "" ? {} : { INGEST_KEY = var.ingest_key },
     length(var.allowlist) == 0 ? {} : { ALLOWLIST = join(",", var.allowlist) },
     var.enroll_key == "" ? {} : {
       ENROLL_KEY           = var.enroll_key

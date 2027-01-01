@@ -47,21 +47,26 @@ variable "allowlist" {
   default     = []
 }
 
-variable "abuseipdb_api_key" {
-  description = "AbuseIPDB API key for the reporting Worker. Empty to only log."
+variable "forward_enabled" {
+  description = "Send requests to the honeypot's engine. When false, the reporting Worker only logs them."
+  type        = bool
+  default     = false
+}
+
+variable "honeypot_url" {
+  description = "Address of the honeypot, e.g. https://name-abc123.azurewebsites.net."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.honeypot_url == "" || startswith(var.honeypot_url, "https://")
+    error_message = "honeypot_url must use https."
+  }
+}
+
+variable "honeypot_ingest_key" {
+  description = "Secret shared with the honeypot, at least 32 letters, digits, - or _."
   type        = string
   sensitive   = true
   default     = ""
-}
-
-variable "report_enabled" {
-  description = "Send reports to AbuseIPDB. When false, the reporting Worker only logs what it would report."
-  type        = bool
-  default     = false
-}
-
-variable "crowdsec_report_enabled" {
-  description = "Send signals to CrowdSec. When false, the reporting Worker only logs what it would send."
-  type        = bool
-  default     = false
 }

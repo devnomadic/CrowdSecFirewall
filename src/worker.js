@@ -168,13 +168,19 @@ export function resetCache() {
   cache = undefined;
 }
 
-// Hands failed requests to the reporting Worker after the visitor has the response.
-// Only the address, path and status are sent; query strings stay here.
-function forwardFailure(request, status, env, ctx) {
+// Hands each request to the reporting Worker after the visitor has the response.
+// Query strings stay here: they can hold tokens and personal data.
+function forward(request, status, env, ctx) {
   try {
     const ip = clientIp(request);
-    if (!env.REPORTER || !ip || status < 400 || isAllowed(normalizeIp(ip), env)) return;
-    const body = JSON.stringify({ ip, path: new URL(request.url).pathname, status });
+    if (!env.REPORTER || !ip || isAllowed(normalizeIp(ip), env)) return;
+    const body = JSON.stringify({
+      ip,
+      method: request.method,
+      path: new URL(request.url).pathname,
+      status,
+      userAgent: request.headers.get("User-Agent"),
+    });
     ctx.waitUntil(
       env.REPORTER.fetch("https://reporter/", { method: "POST", body }).catch((err) =>
         console.error(`reporter failed: ${err.message}`),
@@ -185,28 +191,25 @@ function forwardFailure(request, status, env, ctx) {
   }
 }
 
-async function respond(request, env) {
-  try {
-    const ip = clientIp(request);
-    if (ip && (await isBlocked(ip, env))) {
-      console.log(`blocked ${ip} ${request.method} ${request.url}`);
-      return new Response("Access denied\n", {
-        status: 403,
-        headers: { "Cache-Control": "no-store" },
-      });
-    }
-  } catch (err) {
-    // Fail open: a broken firewall must not take the site down.
-    console.error(`lookup failed: ${err.message}`);
-  }
-  return fetch(request);
-}
-
 export default {
   async fetch(request, env, ctx) {
     ctx.passThroughOnException();
-    const response = await respond(request, env);
-    forwardFailure(request, response.status, env, ctx);
+    try {
+      const ip = clientIp(request);
+      if (ip && (await isBlocked(ip, env))) {
+        console.log(`blocked ${ip} ${request.method} ${request.url}`);
+        // Not forwarded: its 403s would get an address reported just for being on the list.
+        return new Response("Access denied\n", {
+          status: 403,
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+    } catch (err) {
+      // Fail open: a broken firewall must not take the site down.
+      console.error(`lookup failed: ${err.message}`);
+    }
+    const response = await fetch(request);
+    forward(request, response.status, env, ctx);
     return response;
   },
 
