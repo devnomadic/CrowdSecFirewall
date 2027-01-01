@@ -52,12 +52,14 @@ function parseRanges(entries) {
 }
 
 // Lookups compare text, so IPv6 entries must be written the same way as the visitor's address.
-// Only lines with a leading zero or a run of zero groups are rewritten, to stay within CPU limits.
-const LONG_IPV6 = /^(?=[^\n]*:)(?=[^\n]*(?:(?<![0-9a-f])0[0-9a-f]|(?<![0-9a-f])0:0(?![0-9a-f])|::0(?![0-9a-f])|(?<![0-9a-f])0::))[0-9a-f:]+$/gm;
+// Only entries with a leading zero or a run of zero groups are rewritten, to stay within CPU limits.
+const IPV6_LINE = /^[0-9a-f]*:[0-9a-f:]*$/gm; // CIDR lines have a "/" and are compared as numbers
+const LONG_FORM = /(?:^|:)(?:0[0-9a-f]|0:0(?::|$)|0::)|::0(?::|$)/;
 
 function canonicalize(text) {
   if (!text.includes(":")) return text;
-  return text.replace(LONG_IPV6, (line) => {
+  return text.replace(IPV6_LINE, (line) => {
+    if (!LONG_FORM.test(line)) return line;
     try {
       return normalizeIp(line);
     } catch {
