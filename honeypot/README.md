@@ -65,8 +65,7 @@ Check the price for your region.
    | `AZURE_CLIENT_ID` | variable | `$APP_ID` |
    | `AZURE_TENANT_ID` | variable | `az account show --query tenantId -o tsv` |
    | `AZURE_SUBSCRIPTION_ID` | variable | `$SUB` |
-   | `HONEYPOT_APP_NAME` | variable | Ordinary-looking name; a random ending is added |
-   | `HONEYPOT_GENERATION` | variable | Optional, defaults to `1`. See *Change the address* |
+   | `HONEYPOT_APP_NAME` | variable | Ordinary-looking name, unique across Azure. The address is `NAME.azurewebsites.net` |
    | `CROWDSEC_ENROLL_KEY` | secret | From step 2 |
    | `ABUSEIPDB_API_KEY` | secret | Optional. See *Report to AbuseIPDB* |
    | `ALLOWLIST` | variable | Optional, shared with the firewall: your own IPs |
@@ -82,17 +81,23 @@ Check the price for your region.
 ## Report to AbuseIPDB
 
 With `ABUSEIPDB_API_KEY` set, each IP the engine bans is also reported to AbuseIPDB with the
-scenario name and a category. The firewall's reporting Worker uses the same key, so revoking it stops both. Read the
+scenario name and a category. Read the
 [reporting policy](https://www.abuseipdb.com/reporting-policy) first.
 
 - IPs from downloaded blocklists and the CrowdSec test request are not reported.
 - Addresses in `ALLOWLIST` are never treated as attackers, so test from somewhere else.
 - Anyone who breaks into the honeypot could read the key.
 
+## Analyse the firewall's traffic
+
+With `HONEYPOT_INGEST_KEY` set, the engine also accepts your site's requests from the firewall on
+`/ingest` and judges them like the decoy's own. Without the key, or with a wrong one, `/ingest` is
+a 404. See [Analyse the site's traffic](../README.md#analyse-the-sites-traffic).
+
 ## Change the address
 
-Set `HONEYPOT_GENERATION` to a new value (for example `2`) and run the workflow. The app is
-replaced by one with a new random ending, with a short outage.
+Set `HONEYPOT_APP_NAME` to a new name and run `deploy-honeypot`, then `deploy` so the firewall
+picks it up. The app is replaced, with a short outage.
 
 The engine stays the same in CrowdSec: its credentials are in Key Vault, which is not replaced.
 The app reads and writes them with its system-assigned identity.

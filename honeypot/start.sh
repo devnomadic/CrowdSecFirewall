@@ -106,6 +106,39 @@ if [[ -n "$ABUSEIPDB_API_KEY" ]]; then
     echo "AbuseIPDB reporting enabled"
 fi
 
+# Requests forwarded by the firewall, analysed like the decoy's own log. The key goes into two
+# config files, so only plain characters are accepted.
+rm -f /etc/nginx/ingest.d/ingest.conf /etc/crowdsec/acquis.d/ingest.yaml
+if [[ "$INGEST_KEY" =~ ^[A-Za-z0-9_-]{32,}$ ]]; then
+    mkdir -p /etc/nginx/ingest.d /etc/crowdsec/acquis.d
+    (umask 077 && cat >/etc/nginx/ingest.d/ingest.conf <<EOF
+location = /ingest {
+    access_log off;
+    client_max_body_size 16k;
+    if (\$http_x_ingest_key != "$INGEST_KEY") {
+        return 404;
+    }
+    proxy_pass http://127.0.0.1:8081;
+}
+EOF
+    )
+    (umask 077 && cat >/etc/crowdsec/acquis.d/ingest.yaml <<EOF
+source: http
+listen_addr: 127.0.0.1:8081
+path: /ingest
+auth_type: headers
+headers:
+  X-Ingest-Key: "$INGEST_KEY"
+transform: JsonExtractUnescape(evt.Line.Raw, "log")
+labels:
+  type: nginx
+EOF
+    )
+    echo "Forwarded requests enabled"
+elif [[ -n "$INGEST_KEY" ]]; then
+    echo "INGEST_KEY ignored: use at least 32 letters, digits, - or _"
+fi
+
 mkdir -p /var/log/nginx /run/nginx
 touch /var/log/nginx/access.log
 nginx

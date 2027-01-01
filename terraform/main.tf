@@ -8,12 +8,6 @@ resource "cloudflare_workers_kv_namespace" "blocklist" {
   title      = var.name
 }
 
-# Addresses reported in the last day, and the CrowdSec login.
-resource "cloudflare_workers_kv_namespace" "reported" {
-  account_id = var.account_id
-  title      = "${var.name}-reporter"
-}
-
 # No route: only the firewall can reach it, through its service binding.
 resource "cloudflare_workers_script" "reporter" {
   account_id         = var.account_id
@@ -26,25 +20,20 @@ resource "cloudflare_workers_script" "reporter" {
   bindings = concat(
     [
       {
-        type         = "kv_namespace"
-        name         = "REPORTED"
-        namespace_id = cloudflare_workers_kv_namespace.reported.id
+        type = "plain_text"
+        name = "FORWARD_ENABLED"
+        text = tostring(var.forward_enabled)
       },
       {
         type = "plain_text"
-        name = "REPORT_ENABLED"
-        text = tostring(var.report_enabled)
-      },
-      {
-        type = "plain_text"
-        name = "CROWDSEC_ENABLED"
-        text = tostring(var.crowdsec_report_enabled)
+        name = "HONEYPOT_URL"
+        text = var.honeypot_url
       },
     ],
     [
-      for key in [var.abuseipdb_api_key] : {
+      for key in [var.honeypot_ingest_key] : {
         type = "secret_text"
-        name = "ABUSEIPDB_API_KEY"
+        name = "INGEST_KEY"
         text = key
       } if nonsensitive(key != "")
     ],
